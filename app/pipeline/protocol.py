@@ -310,8 +310,12 @@ def _fallback_protocol(
         beginning = tr(locale, "protocol.chapter_beginning")
         for chapter in chapters:
             title = str(chapter.get("title") or "").strip()
-            if title and title != beginning and title not in agenda:
-                agenda.append(title)
+            if not title or title == beginning or title in agenda:
+                continue
+            # BBB may use internal presentation IDs as slide/presentation names.
+            if re.fullmatch(r"[0-9a-f]{16,}(?:-\d+)?", title, flags=re.IGNORECASE):
+                continue
+            agenda.append(title)
         agenda = agenda[:10]
     return ProtocolResult(
         summary=summary,
