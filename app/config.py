@@ -74,7 +74,7 @@ class Settings(BaseSettings):
     whisper_beam_size: int = Field(default=5, validation_alias=AliasChoices("WHISPER_BEAM_SIZE"))
     whisper_vad_filter: bool = Field(default=True, validation_alias=AliasChoices("WHISPER_VAD_FILTER"))
     audio_patterns: str = Field(
-        default="**/*.wav,**/*.mp3,**/*.ogg,**/*.opus,**/*.flac,**/*.m4a,**/*.aac",
+        default="**/*.webm,**/*.wav,**/*.mp3,**/*.ogg,**/*.opus,**/*.flac,**/*.m4a,**/*.aac",
         validation_alias=AliasChoices("AUDIO_PATTERNS"),
     )
 

@@ -321,10 +321,11 @@ Archive discovery expects:
 ```text
 <BBB_RAW_DIR>/<internalMeetingID>/
   events.xml
-  ...audio files (*.wav, *.mp3, *.ogg, *.opus, *.flac, *.m4a, *.aac)
+  audio/*.webm          # BBB 4 microphone stream(s), also wav/mp3/ogg/opus/flac/m4a/aac supported
+  presentation/...
 ```
 
-If raw archive structure differs, adapt `AUDIO_PATTERNS` or `discover_archive()`; multiple audio files with no WAV fallback pick the largest file and add a warning.
+`audio/` is searched first so unrelated video/screenshare `.webm` files are ignored; fallback uses `AUDIO_PATTERNS`. If raw archive structure differs, adapt `AUDIO_PATTERNS` or `discover_archive()`; multiple audio files with no WAV fallback pick the largest file and add a warning.
 
 ## Translations (Babel)
 

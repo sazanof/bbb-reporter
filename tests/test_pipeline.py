@@ -32,6 +32,23 @@ def test_discover_archive(tmp_path):
         raise AssertionError("path traversal should fail")
 
 
+def test_discover_archive_prefers_audio_dir_and_supports_webm(tmp_path):
+    raw = tmp_path / "raw"
+    record_dir = raw / "internal-webm"
+    (record_dir / "audio").mkdir(parents=True)
+    (record_dir / "video").mkdir(parents=True)
+    (record_dir / "events.xml").write_text("<recording/>", encoding="utf-8")
+    webm = record_dir / "audio" / "microphone-abc.webm"
+    webm.write_bytes(b"webm-bytes")
+    # Must not be selected: webm outside audio/ (e.g. webcam/screenshare) and a non-audio root file.
+    (record_dir / "video" / "webcams.webm").write_bytes(b"video-bytes")
+    (record_dir / "audio" / "notes.txt").write_text("ignore", encoding="utf-8")
+
+    archive = discover_archive(raw, "internal-webm", ["**/*.webm", "**/*.wav"])
+    assert archive.audio_files == [webm]
+    assert archive.primary_audio == webm
+
+
 def test_build_fallback_protocol():
     from app.config import Settings
 

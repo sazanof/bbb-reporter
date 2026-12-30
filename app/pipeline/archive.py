@@ -9,7 +9,7 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 _INTERNAL_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$")
-_AUDIO_EXTENSIONS = {".wav", ".mp3", ".ogg", ".opus", ".flac", ".m4a", ".aac"}
+_AUDIO_EXTENSIONS = {".wav", ".mp3", ".ogg", ".opus", ".flac", ".m4a", ".aac", ".webm"}
 
 
 class ArchiveError(Exception):
@@ -59,12 +59,20 @@ def discover_archive(raw_dir: str | Path, internal_meeting_id: str, audio_patter
         events_xml = candidates[0] if candidates else None
 
     audio_candidates: dict[str, Path] = {}
-    if audio_patterns:
+    # BBB 4 stores per-microphone audio in <raw>/<meeting>/audio/*.webm.
+    # Prefer that directory so unrelated .webm files (video/screenshare) are never picked.
+    audio_dir = root / "audio"
+    if audio_dir.is_dir():
+        for candidate in audio_dir.rglob("*"):
+            if candidate.is_file() and candidate.suffix.lower() in _AUDIO_EXTENSIONS:
+                audio_candidates[str(candidate.resolve())] = candidate
+
+    if not audio_candidates and audio_patterns:
         for pattern in audio_patterns:
             for candidate in root.glob(pattern):
                 if candidate.is_file() and candidate.suffix.lower() in _AUDIO_EXTENSIONS:
                     audio_candidates[str(candidate.resolve())] = candidate
-    else:
+    elif not audio_candidates:
         for candidate in root.rglob("*"):
             if candidate.is_file() and candidate.suffix.lower() in _AUDIO_EXTENSIONS:
                 audio_candidates[str(candidate.resolve())] = candidate
