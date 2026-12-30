@@ -58,6 +58,7 @@ def test_parse_record_intervals_and_anchor(tmp_path):
     assert len(parsed.events) == 6
     assert parsed.events[0].rel_ms == 0
     assert parsed.events[0].payload["name"] == "Alice"
+    assert len(parsed.participants) == 1
     assert parsed.participants[0]["bbb_user_id"] == "42"
     assert parsed.participants[0]["bbb_internal_user_id"] == "internal-a"
 

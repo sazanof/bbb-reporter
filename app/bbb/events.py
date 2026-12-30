@@ -150,7 +150,7 @@ def _extract_participants(events: list[BbbEvent]) -> list[dict[str, Any]]:
         internal_id = _text(_field(payload, "userId", "userID"))
         name = _text(_field(payload, "name", "fullName"))
         role = _text(_field(payload, "role"))
-        key = external_id or internal_id or name or f"participant-{event.sequence}"
+        key = internal_id or external_id or name or f"participant-{event.sequence}"
         existing = participants.setdefault(
             key,
             {
@@ -162,8 +162,10 @@ def _extract_participants(events: list[BbbEvent]) -> list[dict[str, Any]]:
                 "last_seen_ms": event.rel_ms,
             },
         )
-        if external_id and not existing.get("bbb_user_id"):
+        if external_id:
             existing["bbb_user_id"] = external_id
+        if internal_id:
+            existing["bbb_internal_user_id"] = internal_id
         if internal_id and not existing.get("bbb_internal_user_id"):
             existing["bbb_internal_user_id"] = internal_id
         if name and not existing.get("name"):

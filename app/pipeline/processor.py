@@ -103,6 +103,7 @@ def _persist_events_and_intervals(
             )
         for idx, (start_ms, end_ms) in enumerate(intervals):
             session.add(RecordingInterval(recording_id=recording_id, idx=idx, start_ms=start_ms, end_ms=end_ms))
+        recording.participants = parsed.participants
         session.add(recording)
 
 
