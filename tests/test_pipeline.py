@@ -125,10 +125,10 @@ def test_process_recording_mocked(settings, tmp_path, monkeypatch):
         assert rec.internal_meeting_id == "internal-abc"
         assert rec.duration_ms == 10000
         intervals = session.query(RecordingInterval).filter_by(recording_id=recording_id).all()
-        assert [(item.start_ms, item.end_ms) for item in intervals] == [(2000, 4000)]
+        assert [(item.start_ms, item.end_ms) for item in intervals] == [(1000, 3000)]
         segments = session.query(TranscriptSegment).filter_by(recording_id=recording_id).all()
         assert len(segments) == 2
-        assert all(seg.start_ms >= 2000 and seg.end_ms <= 4000 for seg in segments)
+        assert all(seg.start_ms >= 1000 and seg.end_ms <= 3000 for seg in segments)
         assert session.query(Protocol).filter_by(recording_id=recording_id).first() is not None
         events = session.query(TimelineEvent).filter_by(recording_id=recording_id).all()
         assert len(events) == 3

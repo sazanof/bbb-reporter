@@ -13,7 +13,7 @@ RUN apt-get update \
 
 COPY requirements.txt requirements-asr.txt ./
 RUN pip install --no-cache-dir -r requirements.txt \
-    && if [ "$INSTALL_ASR" = "1" ]; then pip install --no-cache-dir faster-whisper; fi
+    && if [ "$INSTALL_ASR" = "1" ]; then pip install --no-cache-dir -r requirements-asr.txt; fi
 
 COPY . .
 RUN python scripts/compile_messages.py \

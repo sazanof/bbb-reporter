@@ -26,6 +26,7 @@ dependencies = [
 [project.optional-dependencies]
 asr = [
     "faster-whisper>=1.1.0",
+    "av==16.0.1",
 ]
 diarization = [
     "pyannote.audio>=3.3.0",

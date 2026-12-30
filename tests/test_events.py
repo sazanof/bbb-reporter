@@ -52,14 +52,42 @@ def _write_events(path: Path) -> Path:
 
 def test_parse_record_intervals_and_anchor(tmp_path):
     parsed = parse_events_xml(_write_events(tmp_path / "events.xml"))
-    assert parsed.anchor_epoch_ms == 1700000000000
+    assert parsed.anchor_epoch_ms == 1700000001000
     assert parsed.has_record_marks is True
-    assert parsed.intervals == [(2000, 6000), (9000, 12000)]
+    assert parsed.intervals == [(1000, 5000), (8000, 11000)]
     assert len(parsed.events) == 6
-    assert parsed.events[0].rel_ms == 1000
+    assert parsed.events[0].rel_ms == 0
     assert parsed.events[0].payload["name"] == "Alice"
     assert parsed.participants[0]["bbb_user_id"] == "42"
     assert parsed.participants[0]["bbb_internal_user_id"] == "internal-a"
+
+
+def test_parse_audio_track_and_record_intervals_from_timestamp_utc(tmp_path):
+    xml = """<?xml version="1.0"?><recording>
+      <event timestamp="999999" module="PARTICIPANT" eventname="ParticipantJoinEvent">
+        <timestampUTC>1700000000000</timestampUTC><name>Alice</name><role>MODERATOR</role>
+        <userId>u-internal</userId><externalUserId>42</externalUserId>
+      </event>
+      <event timestamp="999999" module="PARTICIPANT" eventname="RecordStatusEvent">
+        <timestampUTC>1700000500000</timestampUTC><status>true</status>
+      </event>
+      <event timestamp="999999" module="bbb-webrtc-sfu" eventname="AudioTrackPublishedEvent">
+        <timestampUTC>1700000500200</timestampUTC><userId>u-internal</userId>
+        <filename>/var/lib/bbb-webrtc-recorder/audio/meeting/microphone-u-internal-1700000500001.webm</filename>
+      </event>
+      <event timestamp="999999" module="PARTICIPANT" eventname="RecordStatusEvent">
+        <timestampUTC>1700000510000</timestampUTC><status>false</status>
+      </event>
+    </recording>"""
+    path = tmp_path / "events.xml"
+    path.write_text(xml, encoding="utf-8")
+    parsed = parse_events_xml(path)
+    assert parsed.anchor_epoch_ms == 1700000000000
+    assert parsed.intervals == [(500000, 510000)]
+    assert len(parsed.audio_tracks) == 1
+    assert parsed.audio_tracks[0]["basename"] == "microphone-u-internal-1700000500001.webm"
+    assert parsed.audio_tracks[0]["bbb_internal_user_id"] == "u-internal"
+    assert parsed.audio_tracks[0]["start_ms"] == 500200
 
 
 def test_open_interval_closed_by_duration(tmp_path):
@@ -71,8 +99,8 @@ def test_open_interval_closed_by_duration(tmp_path):
     path = tmp_path / "events.xml"
     path.write_text(xml, encoding="utf-8")
     parsed = parse_events_xml(path)
-    assert parsed.intervals == [(1000, None)]
-    assert record_intervals_for_processing(parsed, 10000) == [(1000, 10000)]
+    assert parsed.intervals == [(0, None)]
+    assert record_intervals_for_processing(parsed, 10000) == [(0, 10000)]
 
 
 def test_no_marks_falls_back_to_full_duration(tmp_path):

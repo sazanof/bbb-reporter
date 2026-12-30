@@ -28,7 +28,7 @@ from app.pipeline.archive import (
     discover_archive,
     ffprobe_duration_ms,
 )
-from app.pipeline.asr import get_asr
+from app.pipeline.asr import AsrSegment, get_asr
 from app.pipeline.diarization import run_diarization
 from app.pipeline.protocol import ProtocolResult, build_protocol, filter_segments_by_intervals
 
@@ -288,31 +288,68 @@ def process_recording(db: Database, settings: Settings, recording_id: int) -> No
             parsed = EventParseResult(warnings=["events_xml_not_found"])
             warnings.extend(parsed.warnings)
 
-        audio_input = archive.primary_audio
-        if audio_input is None:
+        if not archive.audio_files:
             raise ArchiveNotFoundError(
                 f"Audio file not found in raw archive {archive.root}; looked for {', '.join(settings.audio_globs)}"
             )
-        if len(archive.audio_files) > 1:
-            warnings.append(f"multiple_audio_files_selected_largest: {audio_input.name}")
+
+        tracks_by_basename = {
+            str(track.get("basename")): track
+            for track in parsed.audio_tracks
+            if track.get("basename")
+        }
+        participants_by_internal: dict[str, dict] = {}
+        for participant in parsed.participants:
+            internal_id = participant.get("bbb_internal_user_id")
+            if internal_id:
+                participants_by_internal[str(internal_id)] = participant
 
         _set_progress(db, recording_id, 15)
-        wav_path = convert_to_wav(audio_input, temp_dir / "audio.wav")
-        duration_ms = ffprobe_duration_ms(wav_path)
+        media_infos: list[dict] = []
+        for audio_index, audio_input in enumerate(archive.audio_files):
+            wav_path = convert_to_wav(audio_input, temp_dir / f"audio-{audio_index}.wav")
+            media_infos.append(
+                {
+                    "input": audio_input,
+                    "wav": wav_path,
+                    "duration_ms": ffprobe_duration_ms(wav_path),
+                }
+            )
+
+        duration_ms = max((item["duration_ms"] for item in media_infos), default=0)
         _update_recording(db, recording_id, duration_ms=duration_ms, progress=20)
 
+        for media in media_infos:
+            track = tracks_by_basename.get(media["input"].name)
+            if track is not None:
+                media["start_rel_ms"] = int(track.get("start_ms") or 0)
+                media["track_user_id"] = track.get("bbb_internal_user_id")
+            else:
+                # Legacy/single-file archives contain meeting-relative audio.
+                media["start_rel_ms"] = 0
+                media["track_user_id"] = None
+
+        event_end_rel = max((int(event.rel_ms) for event in parsed.events), default=0)
+        audio_end_rel = max(
+            (media["start_rel_ms"] + media["duration_ms"] for media in media_infos),
+            default=0,
+        )
+        meeting_end_ms = max(event_end_rel, audio_end_rel)
         intervals = record_intervals_for_processing(
             parsed,
-            duration_ms,
+            meeting_end_ms,
             filter_by_record_intervals=settings.filter_by_record_intervals,
         )
         logger.info(
-            "events_parsed events=%s participants=%s record_marks=%s intervals=%s duration_ms=%s",
+            "events_parsed events=%s participants=%s audio_tracks=%s record_marks=%s intervals=%s duration_ms=%s "
+            "meeting_end_ms=%s",
             len(parsed.events),
             len(parsed.participants),
+            len(parsed.audio_tracks),
             parsed.has_record_marks,
             intervals,
             duration_ms,
+            meeting_end_ms,
         )
         _persist_events_and_intervals(db, recording_id, parsed, intervals)
         _set_progress(db, recording_id, 25)
@@ -320,22 +357,63 @@ def process_recording(db: Database, settings: Settings, recording_id: int) -> No
         asr = get_asr(settings)
         asr_language = language or None
         logger.info(
-            "asr_start backend=%s language=%s audio=%s",
+            "asr_start backend=%s language=%s audio_files=%s",
             settings.asr_backend,
             asr_language,
-            wav_path,
+            len(media_infos),
         )
 
-        def on_progress(value: int) -> None:
-            _set_progress(db, recording_id, 25 + int(value * 0.55))
+        progress_state = {"done": 0, "total": max(len(media_infos), 1)}
 
-        segments = asr.transcribe(wav_path, language=asr_language, progress_callback=on_progress)
+        def on_progress(value: int) -> None:
+            overall = (progress_state["done"] + (max(0, min(100, value)) / 100.0)) / progress_state["total"]
+            _set_progress(db, recording_id, 25 + int(overall * 55))
+
+        segments: list[AsrSegment] = []
+        for media in media_infos:
+            track_user = media.get("track_user_id")
+            participant = participants_by_internal.get(str(track_user)) if track_user else None
+            speaker_label = None
+            user_id = None
+            if participant:
+                speaker_label = participant.get("name") or participant.get("bbb_user_id") or str(track_user)
+                user_id = participant.get("bbb_user_id") or str(track_user)
+            elif track_user:
+                speaker_label = str(track_user)
+                user_id = str(track_user)
+
+            raw_segments = asr.transcribe(
+                media["wav"],
+                language=asr_language,
+                progress_callback=on_progress,
+            )
+            for raw_segment in raw_segments:
+                absolute_start = int(media["start_rel_ms"]) + int(raw_segment.start_ms)
+                absolute_end = int(media["start_rel_ms"]) + int(raw_segment.end_ms)
+                segments.append(
+                    AsrSegment(
+                        start_ms=absolute_start,
+                        end_ms=absolute_end,
+                        text=raw_segment.text,
+                        confidence=raw_segment.confidence,
+                        words=raw_segment.words,
+                        speaker=raw_segment.speaker or speaker_label,
+                        user_id=raw_segment.user_id or user_id,
+                    )
+                )
+            progress_state["done"] += 1
+            on_progress(0)
+
         logger.info("asr_finished segments_raw=%s", len(segments))
         segments = filter_segments_by_intervals(segments, intervals)
+        segments.sort(key=lambda item: (item.start_ms, item.end_ms))
         logger.info("asr_filtered segments=%s", len(segments))
         if settings.diarization_enabled:
-            _, diar_warnings = run_diarization(settings, wav_path, segments)
-            warnings.extend(diar_warnings)
+            if len(media_infos) == 1 and not media_infos[0].get("track_user_id"):
+                _, diar_warnings = run_diarization(settings, media_infos[0]["wav"], segments)
+                warnings.extend(diar_warnings)
+            else:
+                warnings.append("diarization_skipped_per_track_audio")
         _set_progress(db, recording_id, 85)
 
         locale = normalize_locale(settings.protocol_language or settings.default_language, settings)

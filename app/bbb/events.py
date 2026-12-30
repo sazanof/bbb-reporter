@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import statistics
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -25,6 +24,7 @@ class EventParseResult:
     events: list[BbbEvent] = field(default_factory=list)
     intervals: list[tuple[int, int | None]] = field(default_factory=list)
     participants: list[dict[str, Any]] = field(default_factory=list)
+    audio_tracks: list[dict[str, Any]] = field(default_factory=list)
     anchor_epoch_ms: int | None = None
     has_record_marks: bool = False
     warnings: list[str] = field(default_factory=list)
@@ -114,6 +114,25 @@ def _event_from_element(element, sequence: int) -> BbbEvent | None:
     )
 
 
+def _extract_audio_tracks(events: list[BbbEvent]) -> list[dict[str, Any]]:
+    tracks: dict[str, dict[str, Any]] = {}
+    for event in events:
+        if event.event_name != "AudioTrackPublishedEvent":
+            continue
+        filename = _text(_field(event.payload, "filename", "file", "path"))
+        if not filename:
+            continue
+        basename = Path(filename.replace("\\", "/")).name
+        tracks[basename] = {
+            "filename": filename,
+            "basename": basename,
+            "bbb_internal_user_id": _text(_field(event.payload, "userId", "userID")),
+            "start_ms": event.rel_ms,
+            "ts_utc_ms": event.ts_utc_ms,
+        }
+    return list(tracks.values())
+
+
 def _extract_participants(events: list[BbbEvent]) -> list[dict[str, Any]]:
     participants: dict[str, dict[str, Any]] = {}
     for event in events:
@@ -174,29 +193,22 @@ def parse_events_xml(path: str | Path, close_open_interval_at_ms: int | None = N
             events.append(event)
             sequence += 1
 
-    diffs = [
-        event.ts_utc_ms - event.timestamp_ms
-        for event in events
-        if event.ts_utc_ms is not None and event.timestamp_ms is not None
-    ]
-    anchor = int(statistics.median(diffs)) if diffs else None
+    # BBB 4 `events.xml` timestampUTC is reliable; the legacy `timestamp` attribute is not
+    # consistently relative to meeting start (observed ~19M value on BBB 4.0.8).
+    utc_values = [event.ts_utc_ms for event in events if event.ts_utc_ms is not None]
+    if utc_values:
+        anchor = min(utc_values)
+    else:
+        timestamps = [event.timestamp_ms for event in events if event.timestamp_ms is not None]
+        anchor = min(timestamps) if timestamps else 0
     result.anchor_epoch_ms = anchor
-    if diffs and len(diffs) > 1:
-        spread = max(diffs) - min(diffs)
-        if spread > 5_000:
-            result.warnings.append(f"events_anchor_spread_ms: {spread}")
-    if anchor is None:
-        utc_values = [event.ts_utc_ms for event in events if event.ts_utc_ms is not None]
-        anchor = min(utc_values) if utc_values else 0
-        result.anchor_epoch_ms = anchor
 
     for event in events:
-        if event.timestamp_ms is not None:
-            event.rel_ms = event.timestamp_ms
-        elif event.ts_utc_ms is not None:
+        if event.ts_utc_ms is not None:
             event.rel_ms = event.ts_utc_ms - anchor
-        if event.ts_utc_ms is None:
-            event.ts_utc_ms = anchor + event.rel_ms
+        elif event.timestamp_ms is not None:
+            event.ts_utc_ms = anchor + event.timestamp_ms
+            event.rel_ms = event.timestamp_ms
 
     events.sort(key=lambda item: (item.ts_utc_ms or 0, item.rel_ms, item.sequence))
     result.events = events
@@ -220,6 +232,7 @@ def parse_events_xml(path: str | Path, close_open_interval_at_ms: int | None = N
 
     result.intervals = _merge_intervals(intervals)
     result.participants = _extract_participants(events)
+    result.audio_tracks = _extract_audio_tracks(events)
     return result
 
 
@@ -241,20 +254,18 @@ def _merge_intervals(intervals: list[tuple[int, int | None]]) -> list[tuple[int,
 
 def record_intervals_for_processing(
     parse_result: EventParseResult,
-    duration_ms: int,
+    meeting_end_ms: int,
     filter_by_record_intervals: bool = True,
 ) -> list[tuple[int, int]]:
     if not filter_by_record_intervals:
-        return [(0, max(duration_ms, 0))] if duration_ms >= 0 else []
+        return [(0, max(meeting_end_ms, 0))] if meeting_end_ms >= 0 else []
     intervals: list[tuple[int, int]] = []
     for start, end in parse_result.intervals:
-        resolved_end = duration_ms if end is None else end
-        if resolved_end is None:
-            resolved_end = duration_ms
-        resolved_end = min(max(resolved_end, 0), duration_ms) if duration_ms > 0 else max(resolved_end, 0)
-        start = max(0, min(start, resolved_end))
-        if resolved_end > start:
-            intervals.append((start, resolved_end))
-    if not intervals and not parse_result.has_record_marks and duration_ms > 0:
-        return [(0, duration_ms)]
+        resolved_end = meeting_end_ms if end is None else end
+        resolved_start = max(0, start)
+        resolved_end = max(resolved_end, resolved_start)
+        if resolved_end > resolved_start:
+            intervals.append((resolved_start, resolved_end))
+    if not intervals and not parse_result.has_record_marks and meeting_end_ms > 0:
+        return [(0, meeting_end_ms)]
     return intervals
