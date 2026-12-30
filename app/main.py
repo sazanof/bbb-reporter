@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Form, Request, status
@@ -15,6 +16,7 @@ from app.config import Settings, get_settings
 from app.database import Database
 from app.deps import get_session, localize_error, request_database, request_locale, request_settings, require_api_key
 from app.i18n import tr
+from app.logging_config import configure_logging
 from app.models import Recording
 from app.schemas import AcceptedOut, HealthOut, RecordingListOut, RecordingOut
 from app.security import TokenError, verify_bbb_recording_ready_token
@@ -22,6 +24,8 @@ from app.serializers import serialize_recording, serialize_summary
 from app.worker import queue_counts, start_worker_thread
 
 logger = logging.getLogger(__name__)
+http_logger = logging.getLogger("app.http")
+bbb_logger = logging.getLogger("app.bbb")
 
 _RECORD_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$")
 _MEETING_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$")
@@ -29,6 +33,7 @@ _MEETING_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$")
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
+    configure_logging(settings)
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     settings.tmp_dir.mkdir(parents=True, exist_ok=True)
     db = Database(settings.database_url)
@@ -60,6 +65,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     fastapi_app.state.settings = settings
     fastapi_app.state.db = db
+
+    @fastapi_app.middleware("http")
+    async def log_http_requests(request: Request, call_next):
+        started = time.perf_counter()
+        response = None
+        try:
+            response = await call_next(request)
+            return response
+        finally:
+            duration_ms = round((time.perf_counter() - started) * 1000, 1)
+            http_logger.info(
+                "http_request method=%s path=%s status=%s duration_ms=%s client=%s",
+                request.method,
+                request.url.path,
+                getattr(response, "status_code", "error"),
+                duration_ms,
+                request.client.host if request.client else "-",
+            )
 
     @fastapi_app.exception_handler(RequestValidationError)
     async def validation_exception_handler(request: Request, exc: RequestValidationError):
@@ -108,11 +131,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise localize_error(locale, "error.bbb_secret_not_configured", status.HTTP_503_SERVICE_UNAVAILABLE)
         if not signed_parameters:
             raise localize_error(locale, "error.missing_signed_parameters", 422)
+        bbb_logger.info("recording_ready_received")
         try:
             meeting_id, record_id = verify_bbb_recording_ready_token(signed_parameters, app_settings.bbb_secret)
         except TokenError:
+            bbb_logger.warning("recording_ready_invalid_token")
             raise localize_error(locale, "error.invalid_token", status.HTTP_401_UNAUTHORIZED) from None
         if not _MEETING_ID_RE.fullmatch(meeting_id) or not _RECORD_ID_RE.fullmatch(record_id):
+            bbb_logger.warning("recording_ready_invalid_identifier meeting_id=%s record_id=%s", meeting_id, record_id)
             raise localize_error(locale, "error.invalid_identifier", 422)
 
         recording = session.query(Recording).filter(Recording.record_id == record_id).first()
@@ -127,8 +153,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             session.add(recording)
             session.flush()
             message = tr(locale, "recording.accepted")
+            bbb_logger.info(
+                "recording_ready_accepted meeting_id=%s record_id=%s db_id=%s",
+                meeting_id,
+                record_id,
+                recording.id,
+            )
         else:
             message = tr(locale, "recording.already_exists")
+            bbb_logger.info(
+                "recording_ready_duplicate meeting_id=%s record_id=%s status=%s",
+                meeting_id,
+                record_id,
+                recording.status,
+            )
         return AcceptedOut(
             status="accepted",
             record_id=record_id,

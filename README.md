@@ -349,6 +349,17 @@ ruff check app tests scripts
 
 `ASR_BACKEND=mock` avoids loading Whisper models; tests mock BBB metadata and ffmpeg where needed.
 
+## Logging and debugging
+
+The service logs to stdout; under systemd use journal:
+
+```bash
+sudo journalctl -u bbb-reporter -f
+sudo journalctl -u bbb-reporter -n 200 --no-pager
+```
+
+Logged events: HTTP requests (`http_request method=... path=... status=... duration_ms=... client=...`), `recording_ready_received/accepted/duplicate/invalid_*` with `meeting_id`/`record_id` (never the raw JWT), processing stages (`processing_start`, `bbb_metadata`, `raw_archive_found`, `events_parsed`, `asr_start/finished/filtered`, `protocol_built`, `processing_ready`), webhook results, and `processing_failed` with traceback. Set `LOG_LEVEL=DEBUG` for more detail.
+
 ## Security notes
 
 - Never commit `.env`, secrets, API keys, or raw meeting data.

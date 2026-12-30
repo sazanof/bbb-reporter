@@ -234,6 +234,12 @@ def process_recording(db: Database, settings: Settings, recording_id: int) -> No
         language = recording.language or settings.whisper_language or "ru"
         attempts = recording.attempts
         session.add(recording)
+    logger.info(
+        "processing_start record_id=%s meeting_id=%s attempt=%s",
+        record_id,
+        meeting_id,
+        attempts,
+    )
 
     temp_dir = settings.tmp_dir / _safe_temp_name(record_id)
     warnings: list[str] = []
@@ -246,6 +252,14 @@ def process_recording(db: Database, settings: Settings, recording_id: int) -> No
         if not internal_meeting_id:
             raise RuntimeError("BBB recording metadata has no internalMeetingID")
         meeting_id = meta.meeting_id or meeting_id
+        logger.info(
+            "bbb_metadata record_id=%s meeting_id=%s internal_meeting_id=%s start_ms=%s end_ms=%s",
+            record_id,
+            meeting_id,
+            internal_meeting_id,
+            meta.start_time_ms,
+            meta.end_time_ms,
+        )
         _update_recording(
             db,
             recording_id,
@@ -258,6 +272,12 @@ def process_recording(db: Database, settings: Settings, recording_id: int) -> No
         )
 
         archive = discover_archive(settings.bbb_raw_dir, internal_meeting_id, settings.audio_globs)
+        logger.info(
+            "raw_archive_found root=%s events_xml=%s audio_files=%s",
+            archive.root,
+            archive.events_xml,
+            len(archive.audio_files),
+        )
         parsed = None
         if archive.events_xml:
             parsed = parse_events_xml(archive.events_xml)
@@ -286,17 +306,33 @@ def process_recording(db: Database, settings: Settings, recording_id: int) -> No
             duration_ms,
             filter_by_record_intervals=settings.filter_by_record_intervals,
         )
+        logger.info(
+            "events_parsed events=%s participants=%s record_marks=%s intervals=%s duration_ms=%s",
+            len(parsed.events),
+            len(parsed.participants),
+            parsed.has_record_marks,
+            intervals,
+            duration_ms,
+        )
         _persist_events_and_intervals(db, recording_id, parsed, intervals)
         _set_progress(db, recording_id, 25)
 
         asr = get_asr(settings)
         asr_language = language or None
+        logger.info(
+            "asr_start backend=%s language=%s audio=%s",
+            settings.asr_backend,
+            asr_language,
+            wav_path,
+        )
 
         def on_progress(value: int) -> None:
             _set_progress(db, recording_id, 25 + int(value * 0.55))
 
         segments = asr.transcribe(wav_path, language=asr_language, progress_callback=on_progress)
+        logger.info("asr_finished segments_raw=%s", len(segments))
         segments = filter_segments_by_intervals(segments, intervals)
+        logger.info("asr_filtered segments=%s", len(segments))
         if settings.diarization_enabled:
             _, diar_warnings = run_diarization(settings, wav_path, segments)
             warnings.extend(diar_warnings)
@@ -304,9 +340,11 @@ def process_recording(db: Database, settings: Settings, recording_id: int) -> No
 
         locale = normalize_locale(settings.protocol_language or settings.default_language, settings)
         protocol = build_protocol(settings, locale, segments, parsed.events, parsed.participants)
+        logger.info("protocol_built method=%s warnings=%s", protocol.method, protocol.warnings)
         warnings.extend(protocol.warnings)
         warnings = list(dict.fromkeys(item for item in warnings if item))
         _persist_result(db, recording_id, segments, protocol, warnings)
+        logger.info("processing_ready record_id=%s segments=%s", record_id, len(segments))
 
         with db.session() as session:
             recording = session.get(Recording, recording_id)
@@ -319,10 +357,18 @@ def process_recording(db: Database, settings: Settings, recording_id: int) -> No
                     recording.webhook_error = None
                 else:
                     recording.webhook_error = webhook_error
+                logger.info(
+                    "webhook_ready record_id=%s configured=%s success=%s error=%s",
+                    record_id,
+                    bool(settings.webhook_url),
+                    webhook_ok,
+                    webhook_error,
+                )
                 session.add(recording)
     except Exception as exc:
         logger.exception("Protocol processing failed for record_id=%s", record_id)
         error_message = f"{type(exc).__name__}: {exc}"
+        logger.error("processing_failed record_id=%s error=%s", record_id, error_message)
         with db.session() as session:
             recording = session.get(Recording, recording_id)
             if recording is not None:
