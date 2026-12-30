@@ -199,6 +199,10 @@ Statuses: `queued`, `processing`, `ready`, `failed`.
 Recommended native deployment on Ubuntu/Debian BBB host:
 
 ```bash
+# 0. Host packages (Ubuntu/Debian)
+sudo apt-get update
+sudo apt-get install -y python3-venv ffmpeg git
+
 # 1. Service user (member of bigbluebutton group to read raw archive)
 sudo useradd --system --gid bigbluebutton --home-dir /var/lib/bbb-reporter --shell /usr/sbin/nologin bbb-reporter
 sudo mkdir -p /var/lib/bbb-reporter /etc/bbb-reporter /opt/bbb-reporter
@@ -212,6 +216,8 @@ sudo .venv/bin/pip install -r requirements.txt
 # optional ASR package (large):
 sudo .venv/bin/pip install faster-whisper
 sudo .venv/bin/python scripts/compile_messages.py
+sudo chown -R root:bigbluebutton /opt/bbb-reporter
+sudo chmod -R g+rX,o-rwx /opt/bbb-reporter
 ```
 
 Create `/etc/bbb-reporter/bbb-reporter.env` from `.env.example`, at least:
