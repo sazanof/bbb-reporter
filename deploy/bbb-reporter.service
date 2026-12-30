@@ -1,0 +1,18 @@
+[Unit]
+Description=BBB Reporter - BigBlueButton 4 protocolist service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=bbb-reporter
+Group=bigbluebutton
+WorkingDirectory=/opt/bbb-reporter
+EnvironmentFile=/etc/bbb-reporter/bbb-reporter.env
+ExecStart=/opt/bbb-reporter/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8001
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

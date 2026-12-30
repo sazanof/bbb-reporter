@@ -1,0 +1,25 @@
+services:
+  bbb-reporter:
+    build:
+      context: .
+      args:
+        INSTALL_ASR: ${INSTALL_ASR:-1}
+    image: bbb-reporter:local
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      DATA_DIR: /data
+      DATABASE_URL: sqlite:////data/bbb-reporter.db
+    volumes:
+      - bbb-reporter-data:/data
+      # Raw BBB archive must be readable by the container user; group_add below is handy on native BBB hosts.
+      - /var/bigbluebutton/recording/raw:/var/bigbluebutton/recording/raw:ro
+    ports:
+      - "127.0.0.1:8001:8001"
+    # On native BBB hosts uncomment group_add with the gid of the bigbluebutton group:
+    # group_add:
+    #   - "1000"
+
+volumes:
+  bbb-reporter-data:

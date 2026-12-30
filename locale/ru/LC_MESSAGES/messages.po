@@ -1,0 +1,71 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: bbb-reporter 0.1.0\n"
+"Language: ru\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+msgid "status.queued"
+msgstr "В очереди"
+
+msgid "status.processing"
+msgstr "Обработка"
+
+msgid "status.ready"
+msgstr "Готово"
+
+msgid "status.failed"
+msgstr "Ошибка"
+
+msgid "error.api_key_not_configured"
+msgstr "API_KEY не настроен на сервере bbb-reporter"
+
+msgid "error.invalid_api_key"
+msgstr "Неверный API-ключ"
+
+msgid "error.bbb_secret_not_configured"
+msgstr "BBB_SECRET не настроен на сервере bbb-reporter"
+
+msgid "error.missing_signed_parameters"
+msgstr "Не передан параметр signed_parameters"
+
+msgid "error.invalid_token"
+msgstr "Неверный или просроченный токен BigBlueButton"
+
+msgid "error.invalid_identifier"
+msgstr "Недопустимый идентификатор встречи или записи"
+
+msgid "error.recording_not_found"
+msgstr "Запись не найдена"
+
+msgid "error.invalid_request"
+msgstr "Некорректный запрос"
+
+msgid "recording.accepted"
+msgstr "Запись принята в обработку"
+
+msgid "recording.already_exists"
+msgstr "Запись уже известна сервису"
+
+msgid "recording.reprocess_accepted"
+msgstr "Запись поставлена в очередь на повторную обработку"
+
+msgid "protocol.speaker_unknown"
+msgstr "Спикер не определён"
+
+msgid "protocol.slide_chapter"
+msgstr "Слайд"
+
+msgid "protocol.chapter_beginning"
+msgstr "Начало встречи"
+
+msgid "protocol.no_transcript"
+msgstr "Расшифровка речи отсутствует"
+
+msgid "protocol.llm_system_prompt"
+msgstr "Ты — корпоративный протоколист. По расшифровке встречи и событиям BigBlueButton составь структурированный протокол на языке {language}. Верни только валидный JSON без пояснений и без Markdown. Схема: {\\\"summary\\\": string, \\\"decisions\\\": [{\\\"text\\\": string, \\\"start_ms\\\": int, \\\"quote\\\": string}], \\\"tasks\\\": [{\\\"text\\\": string, \\\"owner\\\": string, \\\"due\\\": string, \\\"start_ms\\\": int, \\\"quote\\\": string}], \\\"questions\\\": [{\\\"text\\\": string, \\\"start_ms\\\": int}], \\\"chapters\\\": [{\\\"title\\\": string, \\\"start_ms\\\": int}], \\\"quotes\\\": [{\\\"text\\\": string, \\\"start_ms\\\": int, \\\"speaker\\\": string}]}. Не выдумывай факты, которых нет в расшифровке. Используй миллисекунды от начала встречи."
+
+msgid "protocol.llm_user_prompt"
+msgstr "Язык протокола: {language}.\\n\\nРасшифровка:\\n{transcript}\\n\\nСобытия встречи (чат, слайды, опросы, участники):\\n{events}\\n\\nВерни JSON по заданной схеме."

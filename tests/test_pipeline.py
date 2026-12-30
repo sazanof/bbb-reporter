@@ -1,0 +1,117 @@
+from __future__ import annotations
+
+from app.bbb.client import RecordingInfo
+from app.database import Database
+from app.models import Protocol, Recording, RecordingInterval, TimelineEvent, TranscriptSegment
+from app.pipeline import processor
+from app.pipeline.archive import discover_archive
+from app.pipeline.asr import MockAsr
+from app.pipeline.protocol import build_protocol
+
+
+def test_discover_archive(tmp_path):
+    raw = tmp_path / "raw"
+    record_dir = raw / "internal-123"
+    record_dir.mkdir(parents=True)
+    (record_dir / "events.xml").write_text("<recording/>", encoding="utf-8")
+    (record_dir / "audio").mkdir()
+    (record_dir / "audio" / "a.wav").write_bytes(b"small")
+    (record_dir / "audio" / "b.wav").write_bytes(b"larger-audio")
+    (record_dir / "video.flv").write_bytes(b"ignore")
+
+    archive = discover_archive(raw, "internal-123")
+    assert archive.events_xml == record_dir / "events.xml"
+    assert archive.primary_audio == record_dir / "audio" / "b.wav"
+    assert len(archive.audio_files) == 2
+
+    try:
+        discover_archive(raw, "../escape")
+    except Exception as exc:
+        assert "Invalid internal meeting id" in str(exc)
+    else:  # pragma: no cover
+        raise AssertionError("path traversal should fail")
+
+
+def test_build_fallback_protocol():
+    from app.config import Settings
+
+    settings = Settings(llm_enabled=False, default_language="ru", supported_languages="ru,en")
+    segments = [
+        MockAsr().transcribe(__import__("pathlib").Path("nonexistent"))[0],
+    ]
+    protocol = build_protocol(settings, "ru", segments, [])
+    assert protocol.method == "fallback"
+    assert protocol.summary
+    assert protocol.participants == []
+
+
+def test_process_recording_mocked(settings, tmp_path, monkeypatch):
+    settings.max_attempts = 1
+    settings.asr_backend = "mock"
+    settings.filter_by_record_intervals = True
+    raw = settings.bbb_raw_dir
+    record_dir = raw / "internal-abc"
+    record_dir.mkdir(parents=True)
+    (record_dir / "events.xml").write_text(
+        """<?xml version="1.0" encoding="UTF-8"?>
+<recording>
+  <event timestamp="1000" module="PARTICIPANT" eventname="ParticipantJoinEvent">
+    <timestampUTC>1700000011000</timestampUTC><name>Alice</name><role>MODERATOR</role>
+    <externalUserId>42</externalUserId><userId>u1</userId>
+  </event>
+  <event timestamp="2000" module="PARTICIPANT" eventname="RecordStatusEvent">
+    <timestampUTC>1700000012000</timestampUTC><status>true</status>
+  </event>
+  <event timestamp="4000" module="PARTICIPANT" eventname="RecordStatusEvent">
+    <timestampUTC>1700000014000</timestampUTC><status>false</status>
+  </event>
+</recording>""",
+        encoding="utf-8",
+    )
+    audio_dir = record_dir / "audio"
+    audio_dir.mkdir()
+    (audio_dir / "meeting.wav").write_bytes(b"wav")
+
+    monkeypatch.setattr(
+        processor,
+        "_load_meta",
+        lambda settings, record_id: RecordingInfo(
+            record_id=record_id,
+            meeting_id="meet-1",
+            internal_meeting_id="internal-abc",
+            start_time_ms=1700000000000,
+            end_time_ms=1700000020000,
+            playback_url="https://bbb.test/playback",
+        ),
+    )
+    def fake_convert(input_path, output_path, timeout=3600.0):
+        from pathlib import Path
+        Path(output_path).write_bytes(b"wav-converted")
+        return Path(output_path)
+    monkeypatch.setattr(processor, "convert_to_wav", fake_convert)
+    monkeypatch.setattr(processor, "ffprobe_duration_ms", lambda path: 10000)
+
+    db = Database(settings.database_url)
+    db.create_all()
+    with db.session() as session:
+        recording = Recording(record_id="rec-mock", meeting_id="meet-1", status="queued")
+        session.add(recording)
+        session.flush()
+        recording_id = recording.id
+
+    processor.process_recording(db, settings, recording_id)
+
+    with db.session() as session:
+        rec = session.get(Recording, recording_id)
+        assert rec.status == "ready"
+        assert rec.progress == 100
+        assert rec.internal_meeting_id == "internal-abc"
+        assert rec.duration_ms == 10000
+        intervals = session.query(RecordingInterval).filter_by(recording_id=recording_id).all()
+        assert [(item.start_ms, item.end_ms) for item in intervals] == [(2000, 4000)]
+        segments = session.query(TranscriptSegment).filter_by(recording_id=recording_id).all()
+        assert len(segments) == 2
+        assert all(seg.start_ms >= 2000 and seg.end_ms <= 4000 for seg in segments)
+        assert session.query(Protocol).filter_by(recording_id=recording_id).first() is not None
+        events = session.query(TimelineEvent).filter_by(recording_id=recording_id).all()
+        assert len(events) == 3

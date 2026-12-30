@@ -1,0 +1,71 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: bbb-reporter 0.1.0\n"
+"Language: en\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "status.queued"
+msgstr "Queued"
+
+msgid "status.processing"
+msgstr "Processing"
+
+msgid "status.ready"
+msgstr "Ready"
+
+msgid "status.failed"
+msgstr "Failed"
+
+msgid "error.api_key_not_configured"
+msgstr "API_KEY is not configured on the bbb-reporter server"
+
+msgid "error.invalid_api_key"
+msgstr "Invalid API key"
+
+msgid "error.bbb_secret_not_configured"
+msgstr "BBB_SECRET is not configured on the bbb-reporter server"
+
+msgid "error.missing_signed_parameters"
+msgstr "signed_parameters is missing"
+
+msgid "error.invalid_token"
+msgstr "Invalid or expired BigBlueButton token"
+
+msgid "error.invalid_identifier"
+msgstr "Invalid meeting or recording identifier"
+
+msgid "error.recording_not_found"
+msgstr "Recording not found"
+
+msgid "error.invalid_request"
+msgstr "Invalid request"
+
+msgid "recording.accepted"
+msgstr "Recording accepted for processing"
+
+msgid "recording.already_exists"
+msgstr "Recording is already known to the service"
+
+msgid "recording.reprocess_accepted"
+msgstr "Recording queued for reprocessing"
+
+msgid "protocol.speaker_unknown"
+msgstr "Unknown speaker"
+
+msgid "protocol.slide_chapter"
+msgstr "Slide"
+
+msgid "protocol.chapter_beginning"
+msgstr "Meeting start"
+
+msgid "protocol.no_transcript"
+msgstr "No speech transcript available"
+
+msgid "protocol.llm_system_prompt"
+msgstr "You are a corporate meeting secretary. Using the meeting transcript and BigBlueButton events, produce a structured protocol in language {language}. Return only valid JSON without explanations or Markdown. Schema: {\\\"summary\\\": string, \\\"decisions\\\": [{\\\"text\\\": string, \\\"start_ms\\\": int, \\\"quote\\\": string}], \\\"tasks\\\": [{\\\"text\\\": string, \\\"owner\\\": string, \\\"due\\\": string, \\\"start_ms\\\": int, \\\"quote\\\": string}], \\\"questions\\\": [{\\\"text\\\": string, \\\"start_ms\\\": int}], \\\"chapters\\\": [{\\\"title\\\": string, \\\"start_ms\\\": int}], \\\"quotes\\\": [{\\\"text\\\": string, \\\"start_ms\\\": int, \\\"speaker\\\": string}]}. Do not invent facts that are not in the transcript. Use milliseconds from the start of the meeting."
+
+msgid "protocol.llm_user_prompt"
+msgstr "Protocol language: {language}.\\n\\nTranscript:\\n{transcript}\\n\\nMeeting events (chat, slides, polls, participants):\\n{events}\\n\\nReturn JSON according to the schema."
