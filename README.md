@@ -282,7 +282,9 @@ Then reload nginx (`sudo nginx -t && sudo systemctl reload nginx`) and test from
 - Swagger UI: `https://<bbb-host>/bbb-reporter/docs`
 - OpenAPI: `https://<bbb-host>/bbb-reporter/openapi.json`
 - Health: `https://<bbb-host>/bbb-reporter/healthz`
-- API: `https://<bbb-host>/bbb-reporter/api/v1/recordings/{record_id}` with `X-API-Key`
+- API: `https://<bbb-host>/bbb-reporter/api/v1/recordings/{record_id}` with `X-API-Key` (or `Authorization: Bearer <API_KEY>`)
+
+Swagger UI has the **Authorize** button: click it and paste `API_KEY` into the `BearerAuth` field (Swagger sends `Authorization: Bearer <API_KEY>`). The service also accepts `X-API-Key: <API_KEY>` for Laravel/server-to-server calls.
 
 The BBB `recording-ready` callback can still use the local URL `http://127.0.0.1:8001/bbb/recording-ready`. Replace the sample `allow` list with your trusted IPs.
 

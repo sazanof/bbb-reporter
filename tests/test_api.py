@@ -76,6 +76,22 @@ def test_meeting_recordings_and_reprocess(client):
     assert response.json()["recording_status"] == "queued"
 
 
+def test_openapi_has_bearer_security_scheme(app):
+    schema = app.openapi()
+    schemes = schema.get("components", {}).get("securitySchemes", {})
+    assert "BearerAuth" in schemes
+    assert schemes["BearerAuth"]["scheme"] == "bearer"
+    recording_get = schema["paths"]["/api/v1/recordings/{record_id}"]["get"]
+    assert recording_get.get("security") == [{"BearerAuth": []}]
+
+
+def test_api_key_via_bearer_header(client):
+    client.post("/bbb/recording-ready", data={"signed_parameters": make_ready_token("rec-bearer", "meet-bearer")})
+    response = client.get("/api/v1/recordings/rec-bearer", headers={"Authorization": f"Bearer {TEST_API_KEY}"})
+    assert response.status_code == 200
+    assert response.json()["record_id"] == "rec-bearer"
+
+
 def test_api_key_not_configured(tmp_path):
     from fastapi.testclient import TestClient
 
