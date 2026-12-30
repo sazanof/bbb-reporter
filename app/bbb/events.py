@@ -145,7 +145,7 @@ def _extract_participants(events: list[BbbEvent]) -> list[dict[str, Any]]:
             continue
         payload = event.payload
         external_id = _text(
-            _field(payload, "externalUserId", "externalUserID", "external_user_id", "userID")
+            _field(payload, "externalUserId", "externalUserID", "external_user_id")
         )
         internal_id = _text(_field(payload, "userId", "userID"))
         name = _text(_field(payload, "name", "fullName"))
