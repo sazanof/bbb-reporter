@@ -49,6 +49,9 @@ class Recording(Base):
     protocol: Mapped[Protocol | None] = relationship(
         back_populates="recording", cascade="all, delete-orphan", uselist=False
     )
+    annotation: Mapped[ProtocolAnnotation | None] = relationship(
+        back_populates="recording", cascade="all, delete-orphan", uselist=False
+    )
 
 
 class TimelineEvent(Base):
@@ -117,3 +120,16 @@ class Protocol(Base):
     generated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
     recording: Mapped[Recording] = relationship(back_populates="protocol")
+
+
+class ProtocolAnnotation(Base):
+    __tablename__ = "protocol_annotations"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    recording_id: Mapped[int] = mapped_column(
+        ForeignKey("recordings.id", ondelete="CASCADE"), unique=True, index=True
+    )
+    purpose: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    agenda: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+
+    recording: Mapped[Recording] = relationship(back_populates="annotation")

@@ -41,6 +41,7 @@ def settings(tmp_path):
         worker_enabled=False,
         asr_backend="mock",
         llm_enabled=False,
+        annotation_enabled=True,
         diarization_enabled=False,
         default_language="ru",
         supported_languages="ru,en",

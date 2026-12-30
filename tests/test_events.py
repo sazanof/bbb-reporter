@@ -63,6 +63,17 @@ def test_parse_record_intervals_and_anchor(tmp_path):
     assert parsed.participants[0]["bbb_internal_user_id"] == "internal-a"
 
 
+def test_parse_meeting_title(tmp_path):
+    xml = """<?xml version="1.0"?><recording>
+      <meeting id="rec-1" externalId="ext-1" name="Weekly sync"/>
+      <event timestamp="1000" module="CHAT" eventname="PublicChatEvent"><timestampUTC>1700000000000</timestampUTC></event>
+    </recording>"""
+    path = tmp_path / "events.xml"
+    path.write_text(xml, encoding="utf-8")
+    parsed = parse_events_xml(path)
+    assert parsed.meeting_name == "Weekly sync"
+
+
 def test_parse_audio_track_and_record_intervals_from_timestamp_utc(tmp_path):
     xml = """<?xml version="1.0"?><recording>
       <event timestamp="999999" module="PARTICIPANT" eventname="ParticipantJoinEvent">

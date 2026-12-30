@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class EventOut(BaseModel):
@@ -31,8 +31,14 @@ class SegmentOut(BaseModel):
     words: list[dict[str, Any]] = []
 
 
+class AnnotationOut(BaseModel):
+    purpose: str = ""
+    agenda: list[str] = Field(default_factory=list)
+
+
 class ProtocolOut(BaseModel):
     summary: str
+    annotation: AnnotationOut = Field(default_factory=AnnotationOut)
     decisions: list[dict[str, Any]] = []
     tasks: list[dict[str, Any]] = []
     questions: list[dict[str, Any]] = []
@@ -68,6 +74,7 @@ class RecordingOut(RecordingSummaryOut):
     recording_end_ms: int | None = None
     playback_url: str | None = None
     participants: list[dict[str, Any]] = []
+    annotation: AnnotationOut = Field(default_factory=AnnotationOut)
     warnings: list[str] = []
     intervals: list[IntervalOut] = []
     events: list[EventOut] = []

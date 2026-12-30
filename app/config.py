@@ -86,7 +86,7 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("PYANNOTE_MODEL"),
     )
 
-    # LLM
+    # LLM (OpenAI-compatible: OpenAI, Ollama, vLLM, LM Studio, etc.)
     llm_enabled: bool = Field(default=False, validation_alias=AliasChoices("LLM_ENABLED"))
     llm_base_url: str = Field(default="http://127.0.0.1:11434/v1", validation_alias=AliasChoices("LLM_BASE_URL"))
     llm_api_key: str = Field(default="", validation_alias=AliasChoices("LLM_API_KEY"))
@@ -94,7 +94,11 @@ class Settings(BaseSettings):
     llm_timeout: float = Field(default=180.0, validation_alias=AliasChoices("LLM_TIMEOUT"))
     llm_temperature: float = Field(default=0.2, validation_alias=AliasChoices("LLM_TEMPERATURE"))
     llm_max_chars: int = Field(default=12000, validation_alias=AliasChoices("LLM_MAX_CHARS"))
+    llm_max_tokens: int = Field(default=0, validation_alias=AliasChoices("LLM_MAX_TOKENS"))
+    llm_json_mode: bool = Field(default=False, validation_alias=AliasChoices("LLM_JSON_MODE"))
+    llm_verify_ssl: bool = Field(default=True, validation_alias=AliasChoices("LLM_VERIFY_SSL"))
     protocol_language: str = Field(default="ru", validation_alias=AliasChoices("PROTOCOL_LANGUAGE"))
+    annotation_enabled: bool = Field(default=True, validation_alias=AliasChoices("ANNOTATION_ENABLED"))
 
     @field_validator("data_dir", "bbb_raw_dir", mode="before")
     @classmethod

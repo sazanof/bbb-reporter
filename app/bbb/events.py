@@ -27,6 +27,7 @@ class EventParseResult:
     audio_tracks: list[dict[str, Any]] = field(default_factory=list)
     anchor_epoch_ms: int | None = None
     has_record_marks: bool = False
+    meeting_name: str | None = None
     warnings: list[str] = field(default_factory=list)
 
 
@@ -184,6 +185,12 @@ def parse_events_xml(path: str | Path, close_open_interval_at_ms: int | None = N
     except Exception as exc:
         result.warnings.append(f"events_xml_parse_error: {exc}")
         return result
+
+    for child in root:
+        if _local_name(child.tag) == "meeting":
+            result.meeting_name = _text(child.attrib.get("name"))
+            if result.meeting_name:
+                break
 
     events: list[BbbEvent] = []
     sequence = 0

@@ -1,6 +1,6 @@
 # bbb-reporter
 
-Open-source local **protocolist service for BigBlueButton 4**: it receives BBB `recording-ready` callbacks, reads the local raw archive (`events.xml` + audio), transcribes speech, builds a structured meeting protocol (summary, decisions, tasks, questions, chapters, quotes) and exposes the result to an external portal via a small REST API and signed webhook.
+Open-source local **protocolist service for BigBlueButton 4**: it receives BBB `recording-ready` callbacks, reads the local raw archive (`events.xml` + audio), transcribes speech, builds a structured meeting protocol (annotation: purpose + short agenda, summary, decisions, tasks, questions, chapters, quotes) and exposes the result to an external portal via a small REST API and signed webhook.
 
 The service is designed to live **on the BBB server itself** (or next to its raw archive). No SSH access from the portal is needed: BBB talks to the local FastAPI callback endpoint, and the portal pulls results by record id.
 
@@ -102,9 +102,14 @@ All variables are listed in [`.env.example`](.env.example). Key options:
 | `WHISPER_DEVICE` / `WHISPER_COMPUTE_TYPE` | `auto` / `int8` | e.g. `cuda` + `float16` for GPU. |
 | `WHISPER_LANGUAGE` | `ru` | ASR language. |
 | `DIARIZATION_ENABLED` | `false` | Requires `pyannote.audio` and `HF_TOKEN`. |
-| `LLM_ENABLED` | `false` | Enable local OpenAI-compatible LLM protocol generation. |
-| `LLM_BASE_URL` | `http://127.0.0.1:11434/v1` | Ollama/vLLM/LM Studio OpenAI-compatible base URL. |
-| `LLM_MODEL` | `qwen2.5:14b` | Model name. |
+| `LLM_ENABLED` | `false` | Enable OpenAI-compatible LLM protocol generation (OpenAI, Ollama, vLLM, LM Studio, Groq, Gemini, etc.). |
+| `LLM_BASE_URL` | `http://127.0.0.1:11434/v1` | OpenAI-compatible base URL, usually ending with `/v1`. |
+| `LLM_API_KEY` | empty | API key if provider requires it (`Authorization: Bearer ...`); optional for local Ollama. |
+| `LLM_MODEL` | `qwen2.5:14b` | Model name as exposed by provider/Ollama. |
+| `LLM_MAX_TOKENS` | `0` | Optional `max_tokens`; `0` omits the parameter for provider compatibility. |
+| `LLM_JSON_MODE` | `false` | Send `response_format={"type":"json_object"}` (enable if provider supports it). |
+| `LLM_VERIFY_SSL` | `true` | Verify TLS certificate for HTTPS LLM endpoints. |
+| `ANNOTATION_ENABLED` | `true` | Include meeting annotation (`purpose` + short `agenda`) in protocol output. In fallback mode uses meeting title and slide chapter titles. |
 | `FILTER_BY_RECORD_INTERVALS` | `true` | Exclude transcript outside `RecordStatusEvent` active intervals. |
 | `DEFAULT_LANGUAGE` / `SUPPORTED_LANGUAGES` | `ru` / `ru,en` | Babel/gettext localization and default transcript language. |
 
@@ -183,8 +188,10 @@ Response shape (`GET /api/v1/recordings/{record_id}`):
   "intervals": [{"start_ms": 2000, "end_ms": 6000}],
   "events": [{"module": "PARTICIPANT", "event_name": "ParticipantJoinEvent", "rel_ms": 1000, "ts_utc_ms": 1700000001000, "payload": {...}}],
   "transcript": [{"start_ms": 2100, "end_ms": 4200, "speaker": "SPEAKER_00", "text": "..."}],
+  "annotation": {"purpose": "Зачем собирались", "agenda": ["Пункт 1", "Пункт 2"]},
   "protocol": {
     "summary": "...",
+    "annotation": {"purpose": "Зачем собирались", "agenda": ["Пункт 1", "Пункт 2"]},
     "decisions": [], "tasks": [], "questions": [], "chapters": [], "quotes": [],
     "participants": [...], "method": "llm|fallback", "model": "...", "generated_at": "..."
   },

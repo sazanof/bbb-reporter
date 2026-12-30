@@ -1,11 +1,20 @@
 from __future__ import annotations
 
 from app.bbb.client import RecordingInfo
+from app.config import Settings
 from app.database import Database
-from app.models import Protocol, Recording, RecordingInterval, TimelineEvent, TranscriptSegment
+from app.models import (
+    Protocol,
+    ProtocolAnnotation,
+    Recording,
+    RecordingInterval,
+    TimelineEvent,
+    TranscriptSegment,
+)
 from app.pipeline import processor
+from app.pipeline import protocol as protocol_module
 from app.pipeline.archive import discover_archive
-from app.pipeline.asr import MockAsr
+from app.pipeline.asr import AsrSegment, MockAsr
 from app.pipeline.protocol import build_protocol
 
 
@@ -50,16 +59,57 @@ def test_discover_archive_prefers_audio_dir_and_supports_webm(tmp_path):
 
 
 def test_build_fallback_protocol():
-    from app.config import Settings
-
     settings = Settings(llm_enabled=False, default_language="ru", supported_languages="ru,en")
     segments = [
         MockAsr().transcribe(__import__("pathlib").Path("nonexistent"))[0],
     ]
-    protocol = build_protocol(settings, "ru", segments, [])
+    protocol = build_protocol(settings, "ru", segments, [], meeting_title="Weekly sync")
     assert protocol.method == "fallback"
     assert protocol.summary
+    assert protocol.purpose == "Weekly sync"
     assert protocol.participants == []
+
+
+def test_build_llm_protocol_annotation_and_toggle(monkeypatch):
+    def fake_llm_chat(settings, system_prompt, user_prompt):
+        assert "Sync" in user_prompt
+        return {
+            "summary": "Обсудили релиз.",
+            "annotation": {
+                "purpose": "Согласовать дату релиза.",
+                "agenda": ["Сроки релиза", "Риски"],
+            },
+            "decisions": [],
+            "tasks": [],
+            "questions": [],
+            "chapters": [],
+            "quotes": [],
+        }
+
+    monkeypatch.setattr(protocol_module, "_llm_chat", fake_llm_chat)
+    segments = [AsrSegment(0, 1000, "Обсудили релиз")]
+    settings = Settings(
+        llm_enabled=True,
+        annotation_enabled=True,
+        llm_model="test-model",
+        default_language="ru",
+        supported_languages="ru,en",
+    )
+    protocol = build_protocol(settings, "ru", segments, [], meeting_title="Sync")
+    assert protocol.method == "llm"
+    assert protocol.purpose == "Согласовать дату релиза."
+    assert protocol.agenda == ["Сроки релиза", "Риски"]
+
+    disabled = Settings(
+        llm_enabled=True,
+        annotation_enabled=False,
+        llm_model="test-model",
+        default_language="ru",
+        supported_languages="ru,en",
+    )
+    protocol_disabled = build_protocol(disabled, "ru", segments, [], meeting_title="Sync")
+    assert protocol_disabled.purpose == ""
+    assert protocol_disabled.agenda == []
 
 
 def test_process_recording_mocked(settings, tmp_path, monkeypatch):
@@ -72,6 +122,7 @@ def test_process_recording_mocked(settings, tmp_path, monkeypatch):
     (record_dir / "events.xml").write_text(
         """<?xml version="1.0" encoding="UTF-8"?>
 <recording>
+  <meeting id="internal-abc" name="Weekly sync"/>
   <event timestamp="1000" module="PARTICIPANT" eventname="ParticipantJoinEvent">
     <timestampUTC>1700000011000</timestampUTC><name>Alice</name><role>MODERATOR</role>
     <externalUserId>42</externalUserId><userId>u1</userId>
@@ -130,5 +181,8 @@ def test_process_recording_mocked(settings, tmp_path, monkeypatch):
         assert len(segments) == 2
         assert all(seg.start_ms >= 1000 and seg.end_ms <= 3000 for seg in segments)
         assert session.query(Protocol).filter_by(recording_id=recording_id).first() is not None
+        annotation = session.query(ProtocolAnnotation).filter_by(recording_id=recording_id).first()
+        assert annotation is not None
+        assert annotation.purpose == "Weekly sync"
         events = session.query(TimelineEvent).filter_by(recording_id=recording_id).all()
         assert len(events) == 3

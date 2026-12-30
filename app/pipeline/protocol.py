@@ -18,6 +18,8 @@ logger = logging.getLogger(__name__)
 @dataclass
 class ProtocolResult:
     summary: str = ""
+    purpose: str = ""
+    agenda: list[str] = field(default_factory=list)
     decisions: list = field(default_factory=list)
     tasks: list = field(default_factory=list)
     questions: list = field(default_factory=list)
@@ -131,7 +133,8 @@ def _parse_json_response(content: str) -> dict:
 
 
 def _llm_chat(settings: Settings, system_prompt: str, user_prompt: str) -> dict:
-    url = settings.llm_base_url.rstrip("/") + "/chat/completions"
+    base_url = settings.llm_base_url.rstrip("/")
+    url = base_url if base_url.endswith("/chat/completions") else base_url + "/chat/completions"
     headers = {"Content-Type": "application/json"}
     if settings.llm_api_key:
         headers["Authorization"] = f"Bearer {settings.llm_api_key}"
@@ -143,23 +146,56 @@ def _llm_chat(settings: Settings, system_prompt: str, user_prompt: str) -> dict:
             {"role": "user", "content": user_prompt},
         ],
     }
-    with httpx.Client(timeout=settings.llm_timeout) as client:
+    if settings.llm_max_tokens and settings.llm_max_tokens > 0:
+        payload["max_tokens"] = settings.llm_max_tokens
+    if settings.llm_json_mode:
+        payload["response_format"] = {"type": "json_object"}
+    with httpx.Client(timeout=settings.llm_timeout, verify=settings.llm_verify_ssl) as client:
         response = client.post(url, headers=headers, json=payload)
-        response.raise_for_status()
+        if response.is_error:
+            body = response.text[:1000]
+            raise RuntimeError(f"LLM HTTP {response.status_code}: {body}")
         data = response.json()
-    content = data["choices"][0]["message"]["content"]
+    try:
+        content = data["choices"][0]["message"]["content"]
+    except (KeyError, IndexError, TypeError) as exc:
+        raise RuntimeError(f"Unexpected LLM response: {str(data)[:1000]}") from exc
     return _parse_json_response(content)
 
 
-def _llm_prompt(locale: str, transcript: str, events_context: str, language: str) -> tuple[str, str]:
+def _llm_prompt(
+    locale: str,
+    transcript: str,
+    events_context: str,
+    language: str,
+    meeting_title: str | None = None,
+) -> tuple[str, str]:
     system_prompt = tr(locale, "protocol.llm_system_prompt")
     user_template = tr(locale, "protocol.llm_user_prompt")
     user_prompt = user_template.format(
         language=language,
+        meeting_title=(meeting_title or "-").strip() or "-",
         transcript=transcript,
         events=events_context or "-",
     )
     return system_prompt, user_prompt
+
+
+def _normalize_agenda(value) -> list[str]:
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, list):
+        return []
+    result: list[str] = []
+    for item in value:
+        if isinstance(item, dict):
+            text = item.get("text") or item.get("title") or item.get("item") or ""
+        else:
+            text = item
+        text = str(text or "").strip()
+        if text and text not in result:
+            result.append(text)
+    return result[:20]
 
 
 def _normalize_list(value, keys_map: dict[str, str] | None = None) -> list:
@@ -179,15 +215,24 @@ def _generate_llm_protocol(
     locale: str,
     segments: list[AsrSegment],
     events: list[BbbEvent],
+    meeting_title: str | None = None,
 ) -> ProtocolResult:
     transcript_text = _format_transcript(segments, locale)
     if not transcript_text.strip():
-        return _fallback_protocol(settings, locale, segments, events, warnings=["empty_transcript"])
+        return _fallback_protocol(
+            settings, locale, segments, events, warnings=["empty_transcript"], meeting_title=meeting_title
+        )
     chunks = _split_transcript_chunks(transcript_text, settings.llm_max_chars)
     events_context = _events_context(events)
     combined = ProtocolResult(method="llm", model=settings.llm_model)
     for index, chunk in enumerate(chunks):
-        system_prompt, user_prompt = _llm_prompt(locale, chunk, events_context if index == 0 else "", settings.protocol_language)
+        system_prompt, user_prompt = _llm_prompt(
+            locale,
+            chunk,
+            events_context if index == 0 else "",
+            settings.protocol_language,
+            meeting_title=meeting_title if index == 0 else None,
+        )
         data = _llm_chat(settings, system_prompt, user_prompt)
         if not combined.summary:
             combined.summary = str(data.get("summary") or "").strip()
@@ -195,6 +240,18 @@ def _generate_llm_protocol(
             part_summary = str(data.get("summary") or "").strip()
             if part_summary:
                 combined.summary = f"{combined.summary}\n\n{part_summary}"
+        if settings.annotation_enabled:
+            raw_annotation = data.get("annotation")
+            annotation = raw_annotation if isinstance(raw_annotation, dict) else {}
+            purpose = str(annotation.get("purpose") or data.get("purpose") or "").strip()
+            if purpose and not combined.purpose:
+                combined.purpose = purpose
+            agenda_source = annotation.get("agenda")
+            if agenda_source is None:
+                agenda_source = data.get("agenda")
+            for agenda_item in _normalize_agenda(agenda_source):
+                if agenda_item not in combined.agenda:
+                    combined.agenda.append(agenda_item)
         combined.decisions.extend(_normalize_list(data.get("decisions")))
         combined.tasks.extend(_normalize_list(data.get("tasks")))
         combined.questions.extend(_normalize_list(data.get("questions")))
@@ -216,6 +273,7 @@ def _fallback_protocol(
     segments: list[AsrSegment],
     events: list[BbbEvent],
     warnings: list[str] | None = None,
+    meeting_title: str | None = None,
 ) -> ProtocolResult:
     warnings = list(warnings or [])
     summary = ""
@@ -246,8 +304,19 @@ def _fallback_protocol(
                 }
             )
     quotes = sorted(quotes, key=lambda item: item["start_ms"])
+    purpose = (meeting_title or "").strip() if settings.annotation_enabled else ""
+    agenda: list[str] = []
+    if settings.annotation_enabled:
+        beginning = tr(locale, "protocol.chapter_beginning")
+        for chapter in chapters:
+            title = str(chapter.get("title") or "").strip()
+            if title and title != beginning and title not in agenda:
+                agenda.append(title)
+        agenda = agenda[:10]
     return ProtocolResult(
         summary=summary,
+        purpose=purpose,
+        agenda=agenda,
         chapters=chapters,
         quotes=quotes,
         method="fallback",
@@ -262,18 +331,29 @@ def build_protocol(
     segments: list[AsrSegment],
     events: list[BbbEvent],
     participants: list[dict] | None = None,
+    meeting_title: str | None = None,
 ) -> ProtocolResult:
     warnings: list[str] = []
     if settings.llm_enabled:
         try:
-            result = _generate_llm_protocol(settings, locale, segments, events)
+            result = _generate_llm_protocol(settings, locale, segments, events, meeting_title=meeting_title)
         except Exception as exc:
             logger.warning("LLM protocol generation failed, falling back: %s", exc)
             warnings.append(f"llm_failed: {exc}")
-            result = _fallback_protocol(settings, locale, segments, events, warnings=warnings)
+            result = _fallback_protocol(
+                settings, locale, segments, events, warnings=warnings, meeting_title=meeting_title
+            )
     else:
-        result = _fallback_protocol(settings, locale, segments, events, warnings=warnings)
+        result = _fallback_protocol(
+            settings, locale, segments, events, warnings=warnings, meeting_title=meeting_title
+        )
     result.participants = list(participants or [])
+    if settings.annotation_enabled:
+        result.purpose = str(result.purpose or "").strip()
+        result.agenda = _normalize_agenda(result.agenda)
+    else:
+        result.purpose = ""
+        result.agenda = []
     # Ensure a stable schema for downstream consumers.
     for collection_name in ("decisions", "tasks", "questions", "chapters", "quotes"):
         value = getattr(result, collection_name)

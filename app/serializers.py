@@ -33,14 +33,26 @@ def serialize_summary(recording: Recording, locale: str) -> dict:
     }
 
 
+def _serialize_annotation(recording: Recording) -> dict:
+    annotation = recording.annotation
+    if annotation is None:
+        return {"purpose": "", "agenda": []}
+    return {
+        "purpose": annotation.purpose or "",
+        "agenda": list(annotation.agenda or []),
+    }
+
+
 def serialize_recording(recording: Recording, locale: str) -> dict:
     data = serialize_summary(recording, locale)
+    annotation = _serialize_annotation(recording)
     data.update(
         {
             "recording_start_ms": recording.recording_start_ms,
             "recording_end_ms": recording.recording_end_ms,
             "playback_url": recording.playback_url,
             "participants": recording.participants or [],
+            "annotation": annotation,
             "warnings": recording.warnings or [],
             "intervals": [
                 {"start_ms": interval.start_ms, "end_ms": interval.end_ms}
@@ -76,6 +88,7 @@ def serialize_recording(recording: Recording, locale: str) -> dict:
         protocol = recording.protocol
         data["protocol"] = {
             "summary": protocol.summary,
+            "annotation": annotation,
             "decisions": protocol.decisions or [],
             "tasks": protocol.tasks or [],
             "questions": protocol.questions or [],

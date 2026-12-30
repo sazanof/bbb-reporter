@@ -17,6 +17,7 @@ from app.database import Database
 from app.i18n import normalize_locale
 from app.models import (
     Protocol,
+    ProtocolAnnotation,
     Recording,
     RecordingInterval,
     TimelineEvent,
@@ -120,6 +121,7 @@ def _persist_result(
             raise RuntimeError("Recording disappeared while processing")
         session.query(TranscriptSegment).filter(TranscriptSegment.recording_id == recording_id).delete()
         session.query(Protocol).filter(Protocol.recording_id == recording_id).delete()
+        session.query(ProtocolAnnotation).filter(ProtocolAnnotation.recording_id == recording_id).delete()
         for idx, segment in enumerate(segments):
             session.add(
                 TranscriptSegment(
@@ -148,6 +150,13 @@ def _persist_result(
                 model=protocol.model,
                 raw=protocol.raw,
                 generated_at=_now(),
+            )
+        )
+        session.add(
+            ProtocolAnnotation(
+                recording_id=recording_id,
+                purpose=protocol.purpose,
+                agenda=protocol.agenda,
             )
         )
         recording.status = "ready"
@@ -418,8 +427,20 @@ def process_recording(db: Database, settings: Settings, recording_id: int) -> No
         _set_progress(db, recording_id, 85)
 
         locale = normalize_locale(settings.protocol_language or settings.default_language, settings)
-        protocol = build_protocol(settings, locale, segments, parsed.events, parsed.participants)
-        logger.info("protocol_built method=%s warnings=%s", protocol.method, protocol.warnings)
+        protocol = build_protocol(
+            settings,
+            locale,
+            segments,
+            parsed.events,
+            parsed.participants,
+            meeting_title=parsed.meeting_name,
+        )
+        logger.info(
+            "protocol_built method=%s annotation=%s warnings=%s",
+            protocol.method,
+            bool(protocol.purpose or protocol.agenda),
+            protocol.warnings,
+        )
         warnings.extend(protocol.warnings)
         warnings = list(dict.fromkeys(item for item in warnings if item))
         _persist_result(db, recording_id, segments, protocol, warnings)
