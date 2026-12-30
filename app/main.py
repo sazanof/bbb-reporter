@@ -52,6 +52,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         title="BBB Reporter",
         description="Local BigBlueButton 4 protocolist service: recording-ready callback, archive processing and protocol API.",
         version=__version__,
+        root_path=settings.root_path,
         docs_url="/docs" if settings.docs_enabled else None,
         redoc_url="/redoc" if settings.docs_enabled else None,
         openapi_url="/openapi.json" if settings.docs_enabled else None,

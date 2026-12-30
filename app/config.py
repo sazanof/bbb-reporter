@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     host: str = "127.0.0.1"
     port: int = 8001
+    root_path: str = Field(default="", validation_alias=AliasChoices("ROOT_PATH"))
     docs_enabled: bool = False
     data_dir: Path = Path("./data")
     database_url: str = "sqlite:///./data/bbb-reporter.db"

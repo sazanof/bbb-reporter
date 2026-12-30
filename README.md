@@ -244,6 +244,48 @@ sudo journalctl -u bbb-reporter -f
 
 The service binds `127.0.0.1:8001` in the unit. To let the portal call the API from another host, put nginx/reverse proxy with HTTPS in front or restrict the port by firewall to the portal IP. Keep `API_KEY` strong and never expose `/docs` in production (`DOCS_ENABLED=false`).
 
+### Reverse proxy example (nginx, path `/bbb-reporter/`)
+
+Set in the service env:
+
+```env
+ROOT_PATH=/bbb-reporter
+DOCS_ENABLED=true   # only for testing Swagger; disable in production
+```
+
+On the BBB host you can add an include to `/etc/bigbluebutton/nginx/bbb-reporter.nginx` (it is already included by the BBB HTTPS server block):
+
+```nginx
+location = /bbb-reporter {
+    return 301 /bbb-reporter/;
+}
+
+location ^~ /bbb-reporter/ {
+    allow 127.0.0.1;
+    allow 83.220.49.164;
+    allow 83.220.49.170;
+    allow 77.95.10.126;
+    deny all;
+
+    proxy_pass http://127.0.0.1:8001/;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_read_timeout 60s;
+}
+```
+
+Then reload nginx (`sudo nginx -t && sudo systemctl reload nginx`) and test from an allowed IP:
+
+- Swagger UI: `https://<bbb-host>/bbb-reporter/docs`
+- OpenAPI: `https://<bbb-host>/bbb-reporter/openapi.json`
+- Health: `https://<bbb-host>/bbb-reporter/healthz`
+- API: `https://<bbb-host>/bbb-reporter/api/v1/recordings/{record_id}` with `X-API-Key`
+
+The BBB `recording-ready` callback can still use the local URL `http://127.0.0.1:8001/bbb/recording-ready`. Replace the sample `allow` list with your trusted IPs.
+
 Check raw archive permissions as the service user:
 
 ```bash
